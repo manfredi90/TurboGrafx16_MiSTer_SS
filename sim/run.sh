@@ -5,6 +5,8 @@
 # cycle by cycle: CPU reads and writes, PSG output and video frame hashes.
 # Needs GHDL 4 (mcode or LLVM backend) and python3. Optional argument: pce, sgx or cd (default all).
 # cd: the CD unit (ADPCM, SCSI with a command waiting for its status, then data and status phases).
+# Not run by default: mode (a state loaded into a core using another resolution: 336 into 256,
+# 256 into 336) and back (a save loaded back at once, the core held in between, as with a CD).
 set -e
 cd "$(dirname "$0")"
 R=../rtl
@@ -16,6 +18,7 @@ python3 mk_top_sim.py
 python3 rom/asm.py rom/sstest.asm work/sstest.pce
 python3 rom/asm.py rom/sgxtest.asm work/sgxtest.pce
 python3 rom/asm.py rom/cdtest.asm work/cdtest.pce
+python3 rom/asm.py rom/ssmode.asm work/ssmode.pce
 $GHDL -a --std=08 -frelaxed --workdir=work --work=altera_mf altera_mf_stub.vhd altsyncram_sim.vhd 2>/dev/null
 for f in $R/savestates/bus_savestates.vhd $R/savestates/savestates.vhd $R/dpram.vhd \
          $R/HUC6280/HUC6280_PKG.vhd $R/HUC6280/AddSubBCD.vhd $R/HUC6280/HUC6280_ALU.vhd $R/HUC6280/HUC6280_AG.vhd \
@@ -38,4 +41,27 @@ test() {
 [ -z "$1" -o "$1" = pce ] && test ss 0
 [ -z "$1" -o "$1" = sgx ] && test sgx 1
 [ -z "$1" -o "$1" = cd ] && test cd 0 "-gCDMODE=1 -gT_DATA=3900000 -gT_STAT=4300000"
+pair() {   # name, options, save frame, load frame
+  RUN="$GHDL -r $F tb --ieee-asserts=disable $2"
+  $RUN -gMODE=1 -gF_EVENT=$3 -gF_RUN=4 -gLOGFILE=work/$1_a.log -gSTATEFILE=work/$1_state.txt
+  $RUN -gMODE=2 -gF_EVENT=$4 -gF_RUN=4 -gLOGFILE=work/$1_b.log -gSTATEFILE=work/$1_state.txt
+  echo "== $1"
+  python3 compare.py ab work/$1_a.log work/$1_b.log work/$1_state.txt
+}
+if [ "$1" = mode ]; then
+  pair m336 "-gROMFILE=work/ssmode.pce" 6 2
+  pair r256 "-gROMFILE=work/ssmode.pce" 2 6
+fi
+back() {   # name, options
+  RUN="$GHDL -r $F tb --ieee-asserts=disable $2"
+  $RUN -gMODE=1 -gF_EVENT=5 -gF_RUN=4 -gLOGFILE=work/$1_a.log -gSTATEFILE=work/$1_state.txt &
+  $RUN -gMODE=4 -gF_EVENT=5 -gF_RUN=4 -gLOGFILE=work/$1_4.log -gSTATEFILE=work/$1_state4.txt &
+  wait
+  echo "== $1, loaded back at once"
+  python3 compare.py ac work/$1_a.log work/$1_4.log
+}
+if [ "$1" = back ]; then
+  back pback "-gROMFILE=work/sstest.pce"
+  back cback "-gROMFILE=work/cdtest.pce -gCDMODE=1 -gT_DATA=3900000 -gT_STAT=4300000"
+fi
 true

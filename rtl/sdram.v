@@ -82,30 +82,49 @@ reg        wr;
 reg        b;
 reg        ram_req=0;
 
+localparam MODE_NORMAL = 2'b00;
+localparam MODE_RESET  = 2'b01;
+localparam MODE_LDM    = 2'b10;
+localparam MODE_PRE    = 2'b11;
+reg [1:0] mode;
+
+// A cycle started by clkref must not come too soon after a refresh (tRFC). With a regular
+// clkref this cannot happen, but it can when clkref starts again after a pause (a core held
+// for a savestate): then the request is kept and the cycle starts once the refresh is done.
+localparam REF_GAP = 4'd5;      // clocks after the refresh command before a new cycle (+2)
+reg  [3:0] since_ref = 4'hF;
+reg        late = 0, l_rd, l_we;
+reg [24:0] l_raddr, l_waddr;
+reg [15:0] l_din;
+
 // access manager
 always @(posedge clk) begin
 	reg old_ref;
 
 	old_ref<=clkref;
 
+	if (~&since_ref) since_ref <= since_ref + 1'd1;
+	if (q == STATE_START && !ram_req && mode == MODE_NORMAL) since_ref <= 0;
+
 	if(q==STATE_IDLE) begin
 		rd_rdy <= 1;
 		ram_req <= 0;
 		wr <= 0;
+		late <= 0;
 
-		if(we_ack != we_req || we) begin
+		if(we_ack != we_req || (late ? l_we : we)) begin
 			ram_req <= 1;
 			wr <= 1;
-			{bank,a} <= waddr;
-			data <= din;
-			b <= we;
+			{bank,a} <= late ? l_waddr : waddr;
+			data <= late ? l_din : din;
+			b <= late ? l_we : we;
 		end
 		else
-		if(rd) begin
+		if(late ? l_rd : rd) begin
 			rd_rdy <= 0;
 			ram_req <= 1;
 			wr <= 0;
-			{bank,a} <= raddr;
+			{bank,a} <= late ? l_raddr : raddr;
 			b <= 0;
 		end
 	end
@@ -116,16 +135,22 @@ always @(posedge clk) begin
 	end
 
 	q <= q + 1'd1;
-	if(~old_ref & clkref) q <= 0;
+	if(~old_ref & clkref) begin
+		if ((since_ref < REF_GAP || (q == STATE_START && !ram_req && mode == MODE_NORMAL)) && q != STATE_IDLE) begin
+			late    <= 1;
+			l_rd    <= rd;
+			l_we    <= we;
+			l_raddr <= raddr;
+			l_waddr <= waddr;
+			l_din   <= din;
+			if (rd) rd_rdy <= 0;
+		end
+		else q <= 0;
+	end
+	if (late && since_ref >= REF_GAP && q != STATE_IDLE) q <= 0;
 end
 
-localparam MODE_NORMAL = 2'b00;
-localparam MODE_RESET  = 2'b01;
-localparam MODE_LDM    = 2'b10;
-localparam MODE_PRE    = 2'b11;
-
 // initialization 
-reg [1:0] mode;
 always @(posedge clk) begin
 	reg [4:0] reset=5'h1f;
 	reg init_old=0;
