@@ -8,7 +8,9 @@ use work.pBus_savestates.all;
 entity tb is
 	generic (
 		MODE      : integer := 0;        -- 0: plain run, 1: save at F_EVENT, 2: load at F_EVENT,
-		                                 -- 3: load at F_EVENT and save again at once (STATEFILE.re)
+		                                 -- 3: load at F_EVENT and save again at once (STATEFILE.re),
+		                                 -- 4: save at F_EVENT and load it back at once, the core
+		                                 --    held in between (as a save with a CD)
 		ROMFILE   : string  := "rom/sstest.pce";
 		SGXMODE   : integer := 0;
 		CDMODE    : integer := 0;        -- CD unit on; the testbench gives data and a status at T_DATA and T_STAT
@@ -64,6 +66,7 @@ architecture sim of tb is
 	signal event_done : boolean := false;
 	signal e_cnt      : integer := -1;
 	signal resave     : boolean := false;
+	signal bk_hold    : std_logic := '0';   -- MODE 4: between the save and the load
 	signal t_event    : integer := 0;
 	signal stop_frame : integer := 1000000;
 	signal freeze, cpu_ce, cpu_wr_n, cpu_rd_n : std_logic;
@@ -84,6 +87,8 @@ begin
 		if rising_edge(clk) then
 			cd_data_wr <= '0';
 			cd_stat_get <= '0';
+			-- after a load the drive is asked again: it sends from the start
+			if ss_restore = '1' then n := 0; end if;
 			if CDMODE /= 0 and freeze = '0' then
 				if coretime >= T_DATA and n < 64 then
 					if (coretime mod 8) = 0 then
@@ -206,7 +211,7 @@ begin
 			if hold = 150 then ss_refetch <= '1'; end if;
 		end if;
 	end process;
-	ss_freeze_req <= '1' when sleep = '1' or hold /= 0 else '0';
+	ss_freeze_req <= '1' when sleep = '1' or hold /= 0 or bk_hold = '1' else '0';
 
 	-- frames, core time, event
 	process(clk)
@@ -229,12 +234,12 @@ begin
 			if VIDEO_VS = '1' and vs_old = '0' then
 				frame <= frame + 1;
 				if frame + 1 = F_EVENT and not event_done and MODE /= 0 then
-					if MODE = 1 then
+					if MODE = 1 or MODE = 4 then
 						if E_DELAY = 0 then req_save <= '1'; else e_cnt <= E_DELAY; end if;
 					else
 						req_load <= '1';
 					end if;
-					if MODE >= 2 then
+					if MODE = 2 or MODE = 3 then
 						file_open(sf, STATEFILE, read_mode);
 						readline(sf, l);
 						read(l, t);
@@ -272,7 +277,18 @@ begin
 				stop_frame <= frame + F_RUN;
 				report "saved, header " & to_hstring(ddr(0)) severity note;
 			end if;
-			if MODE = 1 and freeze = '1' and t_event = 0 and event_done then
+			if MODE = 4 and sleep = '0' and sleep_old = '1' and bk_hold = '0' and hold = 0 then
+				-- save finished: the state goes back in at once, the core still held
+				bk_hold  <= '1';
+				req_load <= '1';
+				stop_frame <= frame + F_RUN;
+				report "saved, loading it back" severity note;
+			end if;
+			if MODE = 4 and load_done = '1' then
+				bk_hold <= '0';
+				report "loaded back" severity note;
+			end if;
+			if (MODE = 1 or MODE = 4) and freeze = '1' and t_event = 0 and event_done then
 				t_event <= coretime;
 			end if;
 			if MODE = 2 and hold = 0 and hold_old /= 0 then

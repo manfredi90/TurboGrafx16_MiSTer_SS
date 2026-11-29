@@ -821,6 +821,70 @@ initial begin
 	run(3 * TICK);
 	`CHECK(stats == 2, "12: status at the end")
 
+	//------------------------------------------------------------------ 13
+	// loads into a core that is busy with something else than the state
+	$display("--- 13: idle state loaded while a long read goes on");
+	run(3 * TICK);
+	got.delete(); stats = 0;
+	do_save(0);
+	`CHECK(last_info == 14, "13: save")
+	core_cmd({56'd0, 8'd16, 8'd0, 8'd4, 8'd0, 8'h08});   // lba 0x400, 16 sectors
+	wait (got.size() >= 3 * 2048 + 100);
+	inj_cmds.delete();
+	do_load(0);
+	`CHECK(last_info == 15, "13: load")
+	foreach (inj_cmds[i]) $display("13: command %h", inj_cmds[i]);
+	run(6 * TICK);
+	`CHECK(got.size() == 0, "13: no data of the read after the load")
+	`CHECK(stats == 0, "13: no status after the load")
+	`CHECK(m_state == ST_IDLE, "13: drive idle after the load")
+	core_cmd({56'd0, 8'd2, 8'd16, 8'd4, 8'd0, 8'h08});   // a new read, lba 0x410
+	wait (stats == 1);
+	run(2 * TICK);
+	void'(check_read(32'h410, 2, "13: new read after the load"));
+
+	//------------------------------------------------------------------ 14
+	$display("--- 14: state saved in the middle of a read, loaded during another read");
+	got.delete(); stats = 0;
+	core_cmd({56'd0, 8'd4, 8'd100, 8'd0, 8'd0, 8'h08});   // lba 100, 4 sectors
+	wait (got.size() >= 2048 + 700);
+	do_save(1);
+	`CHECK(last_info == 14, "14: save")
+	wait (stats == 1);
+	run(2 * TICK);
+	core_cmd({56'd0, 8'd16, 8'd0, 8'd5, 8'd0, 8'h08});   // lba 0x500, 16 sectors
+	wait (got.size() >= 4 * 2048 + 3 * 2048 + 300);
+	do_load(1);
+	`CHECK(last_info == 15, "14: load")
+	wait (stats == 1);
+	run(4 * TICK);
+	void'(check_read(100, 4, "14: the read of the state after the load"));
+	`CHECK(stats == 1, "14: one status")
+	`CHECK(m_state == ST_IDLE, "14: drive idle at the end")
+
+	//------------------------------------------------------------------ 15
+	$display("--- 15: state saved in the middle of a read, loaded while CD audio plays");
+	got.delete(); stats = 0;
+	core_cmd({56'd0, 8'd4, 8'd100, 8'd0, 8'd0, 8'h08});   // lba 100, 4 sectors
+	wait (got.size() >= 2 * 2048 + 900);
+	do_save(2);
+	`CHECK(last_info == 14, "15: save")
+	wait (stats == 1);
+	run(2 * TICK);
+	core_cmd({48'd0, 8'd5, 8'd0, 8'd0, 8'd0, 8'h00, 8'hD8}); // SAPSP lba 5, silent
+	wait (stats == 2);
+	core_cmd({48'd0, 8'd90, 8'd0, 8'd0, 8'd0, 8'h03, 8'hD9}); // SAPEP lba 90, normal
+	wait (stats == 3);
+	run(10 * TICK);
+	`CHECK(m_state == ST_PLAY, "15: playing before the load")
+	do_load(2);
+	`CHECK(last_info == 15, "15: load")
+	wait (stats == 1);
+	run(4 * TICK);
+	void'(check_read(100, 4, "15: the read of the state after the load"));
+	`CHECK(stats == 1, "15: one status")
+	`CHECK(m_state != ST_PLAY, "15: no CD audio after the load")
+
 	//------------------------------------------------------------------ 6
 	$display("--- 6: empty slot, state kept");
 	got.delete(); stats = 0;
