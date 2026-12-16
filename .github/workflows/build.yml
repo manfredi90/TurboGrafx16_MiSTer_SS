@@ -44,6 +44,9 @@ jobs:
     name: build (seed ${{ matrix.seed }})
     runs-on: ubuntu-24.04
     timeout-minutes: 355
+    # a seed whose fit fails (e.g. "Can't fit design in device") does not fail the run: the pick
+    # keeps the best of the others, and fails itself only when no seed is usable
+    continue-on-error: true
     env:
       QUARTUS_LIMIT: 150   # minutes
     strategy:
