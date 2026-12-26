@@ -107,6 +107,8 @@ parameter CONF_STR = {
 	"P1-;",
 	"P1OOP,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"P1O8A,Scandoubler Fx,None,HQ2x,CRT 25%,CRT 50%,CRT 75%;",
+	"P1O[75:72],CRT H Position,0,+1,+2,+3,+4,+5,+6,+7,-8,-7,-6,-5,-4,-3,-2,-1;",
+	"P1O[79:76],CRT V Position,0,+1,+2,+3,+4,+5,+6,+7,-8,-7,-6,-5,-4,-3,-2,-1;",
 	"P1-;",
 	"d6P1o0,Vertical Crop,Disabled,216p(5x);",
 	"d6P1o14,Crop Offset,0,2,4,8,10,12,-12,-10,-8,-6,-4,-2;",
@@ -671,11 +673,27 @@ wire [2:0] sl = scale ? scale - 1'd1 : 3'd0;
 
 assign VGA_SL = sl[1:0];
 
-reg VSync, HSync;
+reg VSync_c, HSync_c;
 always @(posedge CLK_VIDEO) begin
-	HSync <= HS;
-	if(~HSync & HS) VSync <= VS;
+	HSync_c <= HS;
+	if(~HSync_c & HS) VSync_c <= VS;
 end
+
+// picture position on a 15 kHz CRT (not with the scandoubler)
+wire HSync, VSync;
+crt_pos #(32) crt_pos
+(
+	.clk(CLK_VIDEO),
+	.enable(~(scale || forced_scandoubler)),
+	.hpos(status[75:72]),
+	.vpos(status[79:76]),
+	.hs_in(HSync_c),
+	.vs_in(VSync_c),
+	.hbl(HBlank),
+	.vbl(VBlank),
+	.hs_out(HSync),
+	.vs_out(VSync)
+);
 
 video_mixer #(.LINE_LENGTH(560), .GAMMA(1)) video_mixer
 (
