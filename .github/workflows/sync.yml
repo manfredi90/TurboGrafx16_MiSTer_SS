@@ -67,6 +67,7 @@ jobs:
               exit 1
             fi
           fi
+          python3 .github/check-conf.py "$(git grep -lE 'CONF_STR *= *\{' -- '*.sv' ':!sys' | head -1)"
           # per-core follow-up of an upstream merge (e.g. regenerating generated sources)
           if [ -f .github/sync-hook.sh ] && [ "$(git rev-parse HEAD)" != "$before" ]; then
             bash .github/sync-hook.sh "$before"
