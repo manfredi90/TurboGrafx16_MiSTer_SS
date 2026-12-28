@@ -75,7 +75,7 @@ architecture sim of tb is
 	signal sgx        : std_logic;
 	signal cd         : std_logic;
 	signal cd_data    : std_logic_vector(7 downto 0) := x"00";
-	signal cd_data_wr, cd_stat_get : std_logic := '0';
+	signal cd_data_wr, cd_data_busy, cd_stat_get : std_logic := '0';
 	constant SLOTSIZE : integer := 16#7FFF# + CDMODE * 16#B000#;
 begin
 	cd <= '1' when CDMODE /= 0 else '0';
@@ -87,10 +87,12 @@ begin
 		if rising_edge(clk) then
 			cd_data_wr <= '0';
 			cd_stat_get <= '0';
+			cd_data_busy <= '0';
 			-- after a load the drive is asked again: it sends from the start
 			if ss_restore = '1' then n := 0; end if;
 			if CDMODE /= 0 and freeze = '0' then
 				if coretime >= T_DATA and n < 64 then
+					cd_data_busy <= '1';
 					if (coretime mod 8) = 0 then
 						cd_data <= std_logic_vector(to_unsigned(n * 37 + 11, 8));
 						cd_data_wr <= '1';
@@ -150,7 +152,7 @@ begin
 		CD_EN => cd, CD_RAM_A => open, CD_RAM_DO => open, CD_RAM_DI => x"FF", CD_RAM_RD => open, CD_RAM_WR => open, AC_EN => '0',
 		CD_STAT => x"00", CD_MSG => x"00", CD_STAT_GET => cd_stat_get, CD_COMM => open, CD_COMM_SEND => open,
 		CD_DOUT_REQ => '0', CD_DOUT => open, CD_DOUT_SEND => open, CD_REGION => '0', CD_RESET => open,
-		CD_DATA => cd_data, CD_DATA_WR => cd_data_wr, CD_AUDIO_WR => '0', CD_SUBCD_WR => '0', CD_DATA_END => open, CD_DM => '0',
+		CD_DATA => cd_data, CD_DATA_WR => cd_data_wr, CD_DATA_BUSY => cd_data_busy, CD_AUDIO_WR => '0', CD_SUBCD_WR => '0', CD_DATA_END => open, CD_DM => '0',
 		CDDA_SL => CDDA_SL, CDDA_SR => CDDA_SR, ADPCM_S => ADPCM_S, PSG_SL => PSG_SL, PSG_SR => PSG_SR,
 		BG_EN => '1', SPR_EN => '1', GRID_EN => "00", CPU_PAUSE_EN => '0',
 		BORDER_EN => '1', ReducedVBL => '0',

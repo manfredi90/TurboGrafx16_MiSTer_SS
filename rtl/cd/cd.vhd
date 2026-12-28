@@ -42,6 +42,7 @@ entity cd is
 		
 		CD_DATA		: in std_logic_vector(7 downto 0);
 		CD_DATA_WR	: in std_logic;
+		CD_DATA_BUSY: in std_logic;
 		CD_AUDIO_WR	: in std_logic;
 		CD_SUBCD_WR	: in std_logic;
 		CD_DATA_END	: out std_logic;
@@ -697,6 +698,7 @@ begin
 		
 		CD_DATA		=> CD_DATA,
 		CD_WR			=> CD_DATA_WR,
+		CD_DATA_BUSY => CD_DATA_BUSY,
 		CD_DATA_END	=> CD_DATA_END,
 
 		FREEZE      => FREEZE,
